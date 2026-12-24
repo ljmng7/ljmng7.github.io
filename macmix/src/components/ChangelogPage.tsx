@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import { useEffect } from "react";
 import remarkGfm from "remark-gfm";
 import type { GitHubRelease } from "../lib/githubReleases";
+import { normalizeReleaseBody } from "../lib/releaseBody";
 
 type ChangelogPageProps = {
   releases: GitHubRelease[];
@@ -26,22 +27,6 @@ function formatReleaseDate(value: string) {
     month: "long",
     day: "numeric",
   }).format(new Date(value));
-}
-
-function normalizeReleaseBody(body: string | null) {
-  if (!body) {
-    return "Release details are available on GitHub.";
-  }
-
-  // GitHub release translations are grouped in HTML disclosure blocks.
-  // The website keeps the English Markdown outside those blocks.
-  const lines = body.replace(/<details\b[^>]*>[\s\S]*?<\/details\s*>/gi, "")
-    .replace(/\r\n/g, "\n").trim().split("\n");
-  if (/^#{0,3}\s*MacMix\b.*\brelease\s*$/i.test(lines[0]?.trim() ?? "")) {
-    lines.shift();
-  }
-
-  return lines.join("\n").trim() || "Release details are available on GitHub.";
 }
 
 function LoadingTimeline() {

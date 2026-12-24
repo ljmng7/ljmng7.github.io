@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateReleaseSnapshot, normalizeReleases } from "../scripts/fetch-github-releases.mjs";
+import { normalizeReleaseBody } from "../src/lib/releaseBody.ts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,4 +70,68 @@ test("API failures preserve the previous release snapshot", async (t) => {
     fetchImpl: async () => ({ ok: false, status: 403, text: async () => "Rate limited" }),
   }), /snapshot failed with 403/);
   assert.equal(await readFile(destination, "utf8"), "previous snapshot");
+});
+
+test("strips nested Other languages details blocks while keeping intro, sections, bold, and footer", () => {
+  const body = [
+    "Merry Christmas! **Pro Control** is now free.",
+    "",
+    "### What’s New",
+    "",
+    "- **Audio Focus**: Lower other apps. Thanks to [@Zuuux](https://github.com/Zuuux) ([issue #9](https://github.com/ljmng7/MacMix/issues/9)).",
+    "",
+    "Happy holidays!",
+    "",
+    "<details>",
+    "<summary>Other languages</summary>",
+    "",
+    "<details>",
+    "<summary>简体中文</summary>",
+    "",
+    '<div lang="zh-Hans"><p>圣诞快乐！</p></div>',
+    "",
+    "</details>",
+    "",
+    "<details>",
+    "<summary>日本語</summary>",
+    "",
+    '<div lang="ja"><p>メリークリスマス！</p></div>',
+    "",
+    "</details>",
+    "",
+    "</details>",
+    "",
+  ].join("\n");
+
+  const normalized = normalizeReleaseBody(body);
+  assert.equal(
+    normalized,
+    [
+      "Merry Christmas! **Pro Control** is now free.",
+      "",
+      "### What’s New",
+      "",
+      "- **Audio Focus**: Lower other apps. Thanks to [@Zuuux](https://github.com/Zuuux) ([issue #9](https://github.com/ljmng7/MacMix/issues/9)).",
+      "",
+      "Happy holidays!",
+    ].join("\n"),
+  );
+  assert.doesNotMatch(normalized, /<\/?details/i);
+});
+
+test("strips flat legacy details blocks", () => {
+  const body = [
+    "### Fixes",
+    "",
+    "- Fixed HomePod issues.",
+    "",
+    "<details>",
+    "<summary>简体中文</summary>",
+    "",
+    '<div lang="zh-Hans"><h3>修复</h3></div>',
+    "",
+    "</details>",
+  ].join("\n");
+
+  assert.equal(normalizeReleaseBody(body), "### Fixes\n\n- Fixed HomePod issues.");
 });
