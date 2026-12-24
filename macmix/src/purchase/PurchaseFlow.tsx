@@ -40,8 +40,8 @@ export interface PurchaseFlowConfig {
   homeURL?: string;
 }
 
-type Plan = 'single' | 'three';
-type Receipt = {id: string; proof: string; plan: Plan};
+type Plan = 'single' | 'three' | 'upgrade';
+type Receipt = {id: string; proof: string; plan: Exclude<Plan, 'upgrade'>};
 type Handoff = {url: string; createdAt: number};
 type State = 'idle' | 'starting' | 'verifying' | 'ready' | 'unavailable' | 'error';
 
@@ -50,6 +50,7 @@ const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map(x 
 function parsePlan(raw: string | null): Plan | null {
   if (raw === 'single') return 'single';
   if (raw === 'three') return 'three';
+  if (raw === 'upgrade') return 'upgrade';
   return null;
 }
 
@@ -64,7 +65,7 @@ function readInitialQuery(mode: 'test' | 'live') {
 }
 
 function resolveReceipt(storageKey: string, completing: boolean, plan: Plan | null): Receipt | null {
-  if (!plan) return null;
+  if (!plan || plan === 'upgrade') return null;
   if (completing) {
     const old = sessionStorage.getItem(storageKey);
     if (old) {
@@ -245,6 +246,14 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
   const t = STRINGS[locale];
   const [{ completing, plan }] = useState(() => readInitialQuery(config.mode));
   const [receipt] = useState(() => resolveReceipt(config.storageKey, completing, plan));
+  const isUpgrade = plan === 'upgrade';
+  const [upgradeReceipt] = useState(() => {
+    if (!isUpgrade || !completing) return null;
+    try {
+      const value = sessionStorage.getItem(config.storageKey + '.upgrade');
+      return value && /^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(value) ? value : null;
+    } catch { return null; }
+  });
   const [state, setState] = useState<State>(() => {
     if (!plan) return 'idle';
     return completing ? 'verifying' : 'starting';
@@ -269,7 +278,7 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
   const retrySquircle = useSuperellipse<HTMLButtonElement>(18);
 
   const isThree = plan === 'three';
-  const planSubtitle = plan ? (isThree ? t.planThree : t.planSingle) : null;
+  const planSubtitle = plan && !isUpgrade ? (isThree ? t.planThree : t.planSingle) : null;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -291,6 +300,7 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
       referrerPolicy: 'no-referrer',
       body: JSON.stringify(body),
     });
+    if (action === 'upgrade-status' && r.status === 403) return {status: 'unavailable'};
     if (!r.ok) throw new Error(`Request failed (${r.status})`);
     return r.json();
   }, [config.apiBase]);
@@ -299,15 +309,17 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
     if (!plan) return;
     let disposed = false;
     let attempts = 0;
-    if (!receipt) { setState('unavailable'); return; }
+    if (isUpgrade ? !upgradeReceipt : !receipt) { setState('unavailable'); return; }
     const poll = async () => {
       if (disposed || completed.current) return;
       try {
-        const r = await post('status', {id: receipt.id, proof: receipt.proof});
+        const r = isUpgrade
+          ? await post('upgrade-status', {receipt: upgradeReceipt})
+          : await post('status', {id: receipt!.id, proof: receipt!.proof});
         if (disposed) return;
-        if (r.status === 'ready' && typeof r.licenseKey === 'string' && r.licenseKey.length > 0 && r.licenseKey.length <= 256) {
+        if (r.status === 'ready' && (isUpgrade || (typeof r.licenseKey === 'string' && r.licenseKey.length > 0 && r.licenseKey.length <= 256))) {
           completed.current = true;
-          setLicense(r.licenseKey);
+          if (!isUpgrade) setLicense(r.licenseKey);
           setState('ready');
         } else if (r.status === 'unavailable') {
           completed.current = true;
@@ -324,6 +336,7 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
     };
     (async () => {
       if (completing) { void poll(); return; }
+      if (isUpgrade || !receipt) { setState('unavailable'); return; }
       try {
         const session = await post('create', receipt);
         if (disposed) return;
@@ -335,7 +348,7 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
       } catch { if (!disposed) setState('error'); }
     })();
     return () => { disposed = true; if (timer.current) clearTimeout(timer.current); };
-  }, [completing, config.checkoutHost, plan, post, receipt]);
+  }, [completing, config.checkoutHost, plan, post, receipt, isUpgrade, upgradeReceipt]);
 
   async function copyKey() {
     try {
@@ -514,7 +527,20 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
 
       <main className="activate-main">
         <section className="activate-content" aria-live="polite">
-          {ready ? (
+          {ready && isUpgrade ? (
+            <>
+              <div className="activate-hero">
+                <StudioIcon />
+                <h1>{t.upgradeTitle}</h1>
+              </div>
+              <div className="activate-actions activate-actions--single">
+                <a ref={primaryAnchorSquircle.ref} style={primaryAnchorSquircle.style}
+                  className="activate-btn activate-btn--primary" href={`${config.appScheme}://purchase/upgrade`}>
+                  <span>{t.openMacMix}</span>
+                </a>
+              </div>
+            </>
+          ) : ready ? (
             <>
               <div className="activate-hero">
                 <StudioIcon />
@@ -640,8 +666,8 @@ export function PurchaseFlow({ config }: { config: PurchaseFlowConfig }) {
             <>
               <div className="activate-hero">
                 <StudioIcon />
-                <h1>{t.unavailableTitle}</h1>
-                <p className="activate-sub">{t.unavailableSubtitle}</p>
+                <h1>{isUpgrade ? t.upgradeUnavailableTitle : t.unavailableTitle}</h1>
+                <p className="activate-sub">{isUpgrade ? t.upgradeUnavailableSubtitle : t.unavailableSubtitle}</p>
               </div>
 
               <div className="activate-actions activate-actions--single">

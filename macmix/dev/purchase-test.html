@@ -13,6 +13,12 @@
     // before receipt code runs. Preserve the first landing observation across reloads.
     (function(){
       const u=new URL(location.href),p=u.searchParams;
+      // Accept only the scoped upgrade-status capability in the expected fragment.
+      const upgrade=u.hash.match(/^#upgrade=([a-f0-9]{64}\.[a-f0-9]{64})$/);
+      if(p.get('plan')==='upgrade'&&p.get('complete')==='1'&&u.hash){
+        try { if(upgrade)sessionStorage.setItem('macmix.checkout.test.v3.upgrade',upgrade[1]);
+          else sessionStorage.removeItem('macmix.checkout.test.v3.upgrade'); } catch { /* no usable receipt */ }
+      }
       const fragmentNames=(u.hash.match(/(?:[?&])([a-z_]+)=/gi)||[]).map(x=>x.slice(1,-1));
       const hasProviderParam=p.has('payment_id')||p.has('license_key')||p.has('email')||p.has('status')||fragmentNames.includes('payment_id')||fragmentNames.includes('license_key');
       const complete=p.get('complete')==='1'||hasProviderParam;
@@ -24,7 +30,7 @@
           keyInFragment:fragmentNames.includes('license_key'),
         }));
       }
-      const plan=p.get('plan')==='three'?'three':'single';
+      const plan=p.get('plan')==='upgrade'?'upgrade':p.get('plan')==='three'?'three':'single';
       const clean=u.pathname+'?plan='+plan+(complete?'&complete=1':'');
       if(location.pathname+location.search+location.hash!==clean){
         history.replaceState(null,'',clean);

@@ -13,10 +13,16 @@
     // before app code runs.
     (function(){
       const u=new URL(location.href),p=u.searchParams;
+      // Accept only the scoped upgrade-status capability in the expected fragment.
+      const upgrade=u.hash.match(/^#upgrade=([a-f0-9]{64}\.[a-f0-9]{64})$/);
+      if(p.get('plan')==='upgrade'&&p.get('complete')==='1'&&u.hash){
+        try { if(upgrade)sessionStorage.setItem('macmix.checkout.live.v1.upgrade',upgrade[1]);
+          else sessionStorage.removeItem('macmix.checkout.live.v1.upgrade'); } catch { /* no usable receipt */ }
+      }
       const hasProviderParam=p.has('payment_id')||p.has('license_key')||p.has('email')||p.has('status')||/[?&](?:payment_id|license_key)=/i.test(u.hash);
       const complete=p.get('complete')==='1'||hasProviderParam;
       const rawPlan=p.get('plan');
-      const plan=rawPlan==='three'?'three':rawPlan==='single'?'single':(complete?'single':null);
+      const plan=rawPlan==='upgrade'?'upgrade':rawPlan==='three'?'three':rawPlan==='single'?'single':(complete?'single':null);
       const clean=u.pathname+(plan?'?plan='+plan+(complete?'&complete=1':''):'');
       if(location.pathname+location.search+location.hash!==clean){
         history.replaceState(null,'',clean);
