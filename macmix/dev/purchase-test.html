@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f9f9f7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1c1c1a" media="(prefers-color-scheme: dark)" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex,nofollow" />
+  <script>
+    // Defense-in-depth: strip any unexpected provider query/fragment immediately
+    // before receipt code runs. Preserve the first landing observation across reloads.
+    (function(){
+      const u=new URL(location.href),p=u.searchParams;
+      const fragmentNames=(u.hash.match(/(?:[?&])([a-z_]+)=/gi)||[]).map(x=>x.slice(1,-1));
+      const hasProviderParam=p.has('payment_id')||p.has('license_key')||p.has('email')||p.has('status')||fragmentNames.includes('payment_id')||fragmentNames.includes('license_key');
+      const complete=p.get('complete')==='1'||hasProviderParam;
+      if(complete&&(hasProviderParam||!sessionStorage.getItem('macmix.test.return.observation'))){
+        sessionStorage.setItem('macmix.test.return.observation',JSON.stringify({
+          queryNames:[...p.keys()],
+          fragmentNames,
+          keyInQuery:p.has('license_key'),
+          keyInFragment:fragmentNames.includes('license_key'),
+        }));
+      }
+      const plan=p.get('plan')==='three'?'three':'single';
+      const clean=u.pathname+'?plan='+plan+(complete?'&complete=1':'');
+      if(location.pathname+location.search+location.hash!==clean){
+        history.replaceState(null,'',clean);
+      }
+    })();
+  </script>
+  <title>MacMix Studio · Test Purchase</title>
+  <link rel="icon" href="/favicon.ico" />
+</head>
+<body><div id="purchase-root"></div><script type="module" src="/src/purchase/test-main.tsx"></script></body>
+</html>
